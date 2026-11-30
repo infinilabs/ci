@@ -75,6 +75,7 @@ jobs:
       INFINI_DOCKER_USERNAME: ${{ secrets.INFINI_DOCKER_USERNAME }}
       INFINI_DOCKER_PASSWORD: ${{ secrets.INFINI_DOCKER_PASSWORD }}
       SSH_GITHUB_REPO: ${{ secrets.SSH_GITHUB_REPO }}
+      SSH_GIT_REPO: ${{ secrets.SSH_GIT_REPO }}
       SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
       SSH_GITEA_PRIVATE_KEY: ${{ secrets.SSH_GITEA_PRIVATE_KEY }}
       SSH_CONFIG: ${{ secrets.SSH_CONFIG }}
@@ -148,43 +149,36 @@ jobs:
           [[ -f "$HOME/.ssh/github" ]] || { echo 'GitHub SSH key was not initialized by bootstrap' >&2; exit 1; }
           git clone --depth=1 "${SSH_GITHUB_REPO}/license" "$GITHUB_WORKSPACE/license"
 
-      - name: Checkout migration enterprise plugins
-        uses: actions/checkout@v7
-        with:
-          repository: ${{ vars.GIT_REPO }}/migration-enterprise-plugins
-          token: ${{ secrets.X_TOKEN }}
-          ref: main
-          path: console/plugin/enterprise
-          fetch-depth: 1
+      # Enterprise repositories are private and must use the SSH setup from bootstrap.
+      # Keep these clone commands aligned with publish-console-branch.yml.
+      - name: Checkout migration enterprise plugins over SSH
+        run: |
+          set -euo pipefail
+          [[ -n "${SSH_GITHUB_REPO}" ]] || { echo 'SSH_GITHUB_REPO secret is empty' >&2; exit 1; }
+          git clone --depth=1 --branch main "${SSH_GITHUB_REPO}/migration-enterprise-plugins.git" \
+            "$GITHUB_WORKSPACE/console/plugin/enterprise"
 
-      - name: Checkout Agent enterprise plugins
-        uses: actions/checkout@v7
-        with:
-          repository: ${{ vars.GIT_REPO }}/agent-enterprise-plugin
-          token: ${{ secrets.X_TOKEN }}
-          ref: main
-          path: agent/plugin/enterprise
-          fetch-depth: 1
+      - name: Checkout Agent enterprise plugins over SSH
+        run: |
+          set -euo pipefail
+          git clone --depth=1 "${SSH_GITHUB_REPO}/agent-enterprise-plugin.git" \
+            "$GITHUB_WORKSPACE/agent/plugin/enterprise"
 
-      - name: Checkout Framework enterprise plugins
-        uses: actions/checkout@v7
-        with:
-          repository: ${{ vars.GIT_REPO }}/framework-enterprise-plugins
-          token: ${{ secrets.X_TOKEN }}
-          ref: console
-          path: framework/plugins/enterprise
-          fetch-depth: 1
+      - name: Checkout Framework enterprise plugins over SSH
+        run: |
+          set -euo pipefail
+          git clone --depth=1 --branch console "${SSH_GITHUB_REPO}/framework-enterprise-plugins.git" \
+            "$GITHUB_WORKSPACE/framework/plugins/enterprise"
 
-      - name: Checkout Easysearch UI sources
-        uses: actions/checkout@v7
-        with:
-          repository: ${{ vars.GIT_REPO }}/easysearch
-          token: ${{ secrets.X_TOKEN }}
-          ref: main
-          path: easysearch
-          fetch-depth: 1
-          sparse-checkout: plugins/ui
-          sparse-checkout-cone-mode: true
+      - name: Checkout Easysearch UI sources over SSH
+        env:
+          BRANCH: main
+        run: |
+          set -euo pipefail
+          [[ -n "${SSH_GIT_REPO}" ]] || { echo 'SSH_GIT_REPO secret is empty' >&2; exit 1; }
+          git clone --depth=1 --branch "$BRANCH" --sparse "${SSH_GIT_REPO}/easysearch" \
+            "$GITHUB_WORKSPACE/easysearch"
+          (cd "$GITHUB_WORKSPACE/easysearch" && git sparse-checkout set plugins/ui)
 
       - name: Setup Go and Node toolchains
         uses: actions/setup-go@v7
