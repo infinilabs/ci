@@ -10,12 +10,60 @@ env:
   NODEJS_VERSION: ${{ vars.NODEJS_VERSION }}
   NODEJS_EXT_VERSION: ${{ vars.NODEJS_EXT_VERSION }}
   NODE_OPTIONS: --max-old-space-size=8192
-  VERSION: ${{ github.ref_name }}
 
 on:
-  push:
-    tags:
-      - 'release*'
+  workflow_dispatch:
+    inputs:
+      AGENT_PUBLISH:
+        description: 'Agent'
+        required: false
+        type: boolean
+        default: true
+      CONSOLE_PUBLISH:
+        description: 'Console'
+        required: false
+        type: boolean
+        default: true
+      GATEWAY_PUBLISH:
+        description: 'Gateway'
+        required: false
+        type: boolean
+        default: true
+      LOADGEN_PUBLISH:
+        description: 'Loadgen'
+        required: false
+        type: boolean
+        default: false
+      PUBLISH_STABLE:
+        description: 'Publish Stable'
+        required: false
+        type: boolean
+        default: true
+      ONLY_DOCKER:
+        description: 'Publish Docker <Only>'
+        required: false
+        type: boolean
+        default: false
+      PUBLISH_VERSION:
+        description: 'Publish Stable Version'
+        required: false
+        default: '1.31.1'
+      PUBLISH_AGENT_BRANCH:
+        description: 'Publish With Agent Branch'
+        required: false
+        default: 'for_console_agent'
+      PUBLISH_GATEWAY_BRANCH:
+        description: 'Publish With Gateway Branch'
+        required: false
+        default: 'console_gateway'
+      PUBLISH_CONSOLE_BRANCH:
+        description: 'Publish With Console Branch'
+        required: false
+        default: 'optimize_pages'
+      PUBLISH_FRAMEWORK_BRANCH:
+        description: 'Publish With Framework Branch'
+        required: false
+        default: 'console_framework'
 
 jobs:
   build-and-push:
@@ -26,10 +74,11 @@ jobs:
       INFINI_DOCKER_REGISTRY: ${{ secrets.INFINI_DOCKER_REGISTRY }}
       INFINI_DOCKER_USERNAME: ${{ secrets.INFINI_DOCKER_USERNAME }}
       INFINI_DOCKER_PASSWORD: ${{ secrets.INFINI_DOCKER_PASSWORD }}
-      CONSOLE_BRANCH: optimize_pages
-      AGENT_BRANCH: for_console_agent
-      GATEWAY_BRANCH: console_gateway
-      FRAMEWORK_BRANCH: console_framework
+      VERSION: ${{ inputs.PUBLISH_VERSION || '1.31.1' }}
+      CONSOLE_BRANCH: ${{ inputs.PUBLISH_CONSOLE_BRANCH || 'optimize_pages' }}
+      AGENT_BRANCH: ${{ inputs.PUBLISH_AGENT_BRANCH || 'for_console_agent' }}
+      GATEWAY_BRANCH: ${{ inputs.PUBLISH_GATEWAY_BRANCH || 'console_gateway' }}
+      FRAMEWORK_BRANCH: ${{ inputs.PUBLISH_FRAMEWORK_BRANCH || 'console_framework' }}
     steps:
       - name: Checkout CI repository
         uses: actions/checkout@v7
@@ -41,8 +90,6 @@ jobs:
         run: |
           set -euo pipefail
           BUILD_NUMBER="${GITHUB_RUN_NUMBER}"
-          VERSION="${VERSION#release}"
-          VERSION="${VERSION#[-_]}"
           [[ -n "$VERSION" ]] || { echo 'Unable to resolve publish version' >&2; exit 1; }
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           DEV_DOCKER_REPO=$(echo "${INFINI_DOCKER_REGISTRY}" | sed 's|/$||;s|https://||;s|http://||')
@@ -51,6 +98,14 @@ jobs:
           echo "DEV_REPO_NAME=$DEV_DOCKER_REPO/infinilabs" >> "$GITHUB_ENV"
           echo "EOL=$(date -u -d '+1 year' '+%Y-12-31T10:10:10Z')" >> "$GITHUB_ENV"
           echo "BUILD_DATE=$(date '+%Y-%m-%d %H:%M:%S')" >> "$GITHUB_ENV"
+          CONSOLE_TAGS="${DEV_DOCKER_REPO}/infinilabs/console:${VERSION}-${BUILD_NUMBER}"
+          GATEWAY_TAGS="${DEV_DOCKER_REPO}/infinilabs/gateway:${VERSION}-${BUILD_NUMBER}"
+          if [[ "${{ inputs.PUBLISH_STABLE }}" == "true" ]]; then
+            CONSOLE_TAGS+=$'\n'"${DEV_DOCKER_REPO}/infinilabs/console:${VERSION}"
+            GATEWAY_TAGS+=$'\n'"${DEV_DOCKER_REPO}/infinilabs/gateway:${VERSION}"
+          fi
+          printf 'CONSOLE_TAGS<<EOF\n%s\nEOF\n' "$CONSOLE_TAGS" >> "$GITHUB_ENV"
+          printf 'GATEWAY_TAGS<<EOF\n%s\nEOF\n' "$GATEWAY_TAGS" >> "$GITHUB_ENV"
           echo "Publishing version ${VERSION}-${BUILD_NUMBER}"
 
       - name: Checkout framework
@@ -287,6 +342,7 @@ jobs:
           password: ${{ secrets.INFINI_DOCKER_PASSWORD }}
 
       - name: Build and push Console Bundle image
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.CONSOLE_PUBLISH }}
         uses: docker/build-push-action@v7
         with:
           context: console/bin
@@ -296,13 +352,12 @@ jobs:
             linux/amd64
             linux/arm64
           push: true
-          tags: |
-            ${{ env.DEV_REPO_NAME }}/console:${{ env.VERSION }}-${{ env.BUILD_NUMBER }}
-            ${{ env.DEV_REPO_NAME }}/console:${{ env.VERSION }}
+          tags: ${{ env.CONSOLE_TAGS }}
           cache-from: type=gha,scope=console-bundle
           cache-to: type=gha,scope=console-bundle,mode=max
 
       - name: Build and push Gateway image
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.GATEWAY_PUBLISH }}
         uses: docker/build-push-action@v7
         with:
           context: gateway/bin
@@ -312,8 +367,6 @@ jobs:
             linux/amd64
             linux/arm64
           push: true
-          tags: |
-            ${{ env.DEV_REPO_NAME }}/gateway:${{ env.VERSION }}-${{ env.BUILD_NUMBER }}
-            ${{ env.DEV_REPO_NAME }}/gateway:${{ env.VERSION }}
+          tags: ${{ env.GATEWAY_TAGS }}
           cache-from: type=gha,scope=gateway-bundle
           cache-to: type=gha,scope=gateway-bundle,mode=max
