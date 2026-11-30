@@ -1,0 +1,310 @@
+name: Publish Console Bundle Docker
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TZ: Asia/Shanghai
+  GO_VERSION: ${{ vars.GO_VERSION }}
+  NODEJS_VERSION: ${{ vars.NODEJS_VERSION }}
+  NODEJS_EXT_VERSION: ${{ vars.NODEJS_EXT_VERSION }}
+  NODE_OPTIONS: --max-old-space-size=8192
+  VERSION: ${{ inputs.PUBLISH_VERSION }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      PUBLISH_VERSION:
+        description: Console/Gateway image version
+        required: true
+        default: '1.31.1'
+      BUILD_NUMBER:
+        description: Build number (empty uses GitHub run number)
+        required: false
+        default: ''
+      PUBLISH_CONSOLE_BRANCH:
+        description: Console source branch
+        required: true
+        default: optimize_pages
+      PUBLISH_AGENT_BRANCH:
+        description: Agent source branch
+        required: true
+        default: for_console_agent
+      PUBLISH_GATEWAY_BRANCH:
+        description: Gateway source branch
+        required: true
+        default: console_gateway
+      PUBLISH_FRAMEWORK_BRANCH:
+        description: Framework source branch
+        required: true
+        default: console_framework
+
+jobs:
+  build-and-push:
+    name: Build and push Console/Gateway bundle images
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      SSH_GIT_REPO: ${{ secrets.SSH_GIT_REPO }}
+      SSH_GITHUB_REPO: ${{ secrets.SSH_GITHUB_REPO }}
+      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+      SSH_GITEA_PRIVATE_KEY: ${{ secrets.SSH_GITEA_PRIVATE_KEY }}
+      SSH_CONFIG: ${{ secrets.SSH_CONFIG }}
+      INFINI_DOCKER_REGISTRY: ${{ secrets.INFINI_DOCKER_REGISTRY }}
+      INFINI_DOCKER_USERNAME: ${{ secrets.INFINI_DOCKER_USERNAME }}
+      INFINI_DOCKER_PASSWORD: ${{ secrets.INFINI_DOCKER_PASSWORD }}
+      BUILD_NUMBER_INPUT: ${{ inputs.BUILD_NUMBER }}
+      CONSOLE_BRANCH: ${{ inputs.PUBLISH_CONSOLE_BRANCH }}
+      AGENT_BRANCH: ${{ inputs.PUBLISH_AGENT_BRANCH }}
+      GATEWAY_BRANCH: ${{ inputs.PUBLISH_GATEWAY_BRANCH }}
+      FRAMEWORK_BRANCH: ${{ inputs.PUBLISH_FRAMEWORK_BRANCH }}
+    steps:
+      - name: Checkout CI repository
+        uses: actions/checkout@v7
+
+      - name: Setup CI build environment
+        uses: ./containers/bootstrap
+
+      - name: Resolve build metadata
+        run: |
+          set -euo pipefail
+          BUILD_NUMBER="${BUILD_NUMBER_INPUT:-${GITHUB_RUN_NUMBER}}"
+          REGISTRY="${INFINI_DOCKER_REGISTRY%/}"
+          REGISTRY="${REGISTRY#https://}"
+          REGISTRY="${REGISTRY#http://}"
+          [[ -n "$REGISTRY" ]] || { echo 'INFINI_DOCKER_REGISTRY secret is empty' >&2; exit 1; }
+          echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
+          echo "REGISTRY=$REGISTRY" >> "$GITHUB_ENV"
+          echo "IMAGE_PREFIX=$REGISTRY/infinilabs" >> "$GITHUB_ENV"
+          echo "EOL=$(date -u -d '+1 year' '+%Y-12-31T10:10:10Z')" >> "$GITHUB_ENV"
+          echo "BUILD_DATE=$(date '+%Y-%m-%d %H:%M:%S')" >> "$GITHUB_ENV"
+          echo "Publishing version ${VERSION}-${BUILD_NUMBER}"
+
+      - name: Checkout framework
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.GIT_REPO }}/framework
+          ref: ${{ inputs.PUBLISH_FRAMEWORK_BRANCH }}
+          path: framework
+
+      - name: Checkout Console
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.GIT_REPO }}/console
+          ref: ${{ inputs.PUBLISH_CONSOLE_BRANCH }}
+          path: console
+
+      - name: Checkout Agent
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.GIT_REPO }}/agent
+          ref: ${{ inputs.PUBLISH_AGENT_BRANCH }}
+          path: agent
+
+      - name: Checkout Gateway
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.GIT_REPO }}/gateway
+          ref: ${{ inputs.PUBLISH_GATEWAY_BRANCH }}
+          path: gateway
+
+      - name: Checkout private build dependencies
+        run: |
+          set -euo pipefail
+          git clone --depth 1 "${SSH_GITHUB_REPO}/license.git" license
+          git clone --depth 1 --branch main "${SSH_GITHUB_REPO}/migration-enterprise-plugins.git" console/plugin/enterprise
+          git clone --depth 1 --branch main "${SSH_GITHUB_REPO}/agent-enterprise-plugin.git" agent/plugin/enterprise
+          git clone --depth 1 --branch console "${SSH_GITHUB_REPO}/framework-enterprise-plugins.git" framework/plugins/enterprise
+          git clone --depth 1 --branch main --filter=blob:none --sparse "${SSH_GIT_REPO}/easysearch.git" easysearch
+          git -C easysearch sparse-checkout set plugins/ui
+
+      - name: Setup Go and Node toolchains
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: false
+          cache: true
+          cache-dependency-path: '**/*.sum'
+
+      - name: Setup Node.js for Console and Agent UI
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODEJS_VERSION }}
+          cache: npm
+          cache-dependency-path: console/web/package.json
+
+      - name: Setup extended Node.js and pnpm for Agent UI
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODEJS_EXT_VERSION }}
+
+      - name: Install frontend build tools
+        run: |
+          set -euo pipefail
+          npm install -g rimraf cnpm@9.2.0 pnpm
+          go version
+          node --version
+          cnpm --version
+          pnpm --version
+
+      - name: Prepare Go build environment
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/go/src/infini.sh"
+          ln -sfn "$GITHUB_WORKSPACE/framework" "$HOME/go/src/infini.sh/framework"
+          echo "GOPATH=$HOME/go" >> "$GITHUB_ENV"
+          echo "GOEXPERIMENT=greenteagc" >> "$GITHUB_ENV"
+          echo "GOTOOLCHAIN=auto" >> "$GITHUB_ENV"
+          cd framework
+          cp "$GITHUB_WORKSPACE/products/framework/Makefile" Makefile
+          cd "$GITHUB_WORKSPACE/console"
+          go mod edit -replace=infini.sh/license=../license
+          go mod edit -require=infini.sh/license@v0.0.0
+
+      - name: Build Agent UI assets
+        run: |
+          set -euo pipefail
+          cd easysearch/plugins/ui/web
+          pnpm install
+          pnpm run build:agent
+          test -d ../_ui
+          rm -rf "$GITHUB_WORKSPACE/agent/.public"
+          mv ../_ui "$GITHUB_WORKSPACE/agent/.public"
+
+      - name: Switch to Console Node.js version
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODEJS_VERSION }}
+
+      - name: Build Console web assets
+        run: |
+          set -euo pipefail
+          cd console/web
+          cnpm install --quiet --no-progress
+          cnpm run build --quiet
+
+      - name: Prepare Gateway enterprise modules
+        run: |
+          set -euo pipefail
+          cd framework
+          go mod edit -replace=infini.sh/license=../license
+          go mod tidy
+          OFFLINE_BUILD=true make config
+          cd "$GITHUB_WORKSPACE/gateway"
+          OFFLINE_BUILD=true make update-vfs update-plugins
+          go mod edit -replace=infini.sh/license=../license
+          go mod tidy
+          OFFLINE_BUILD=true make config
+          go mod tidy
+
+      - name: Compile Agent and Gateway self-hosted packages
+        run: |
+          set -euo pipefail
+          for product in agent gateway; do
+            for target in linux-amd64 linux-arm64; do
+              (cd "$GITHUB_WORKSPACE/$product" && OFFLINE_BUILD=true make "build-$target" \
+                OLDGOPATH="$HOME/go" GOPATH="$HOME/go" \
+                FRAMEWORK_FOLDER="$GITHUB_WORKSPACE/framework" \
+                VFS_PATH="$HOME/vfs" VERSION="$VERSION" \
+                BUILD_NUMBER="$BUILD_NUMBER" EOL="$EOL")
+              test -s "$GITHUB_WORKSPACE/$product/bin/$product-$target"
+            done
+            mkdir -p "$GITHUB_WORKSPACE/console/.public/$product/stable"
+            rm -rf "$GITHUB_WORKSPACE/$product/bin/config"
+            cp -a "$GITHUB_WORKSPACE/$product/config" "$GITHUB_WORKSPACE/$product/bin/config"
+            find "$GITHUB_WORKSPACE/$product/bin" -type f -name '*.go' -delete
+            cp "$GITHUB_WORKSPACE/framework/LICENSE" "$GITHUB_WORKSPACE/$product/bin/LICENSE"
+            cat "$GITHUB_WORKSPACE/framework/NOTICE" "$GITHUB_WORKSPACE/$product/NOTICE" > "$GITHUB_WORKSPACE/$product/bin/NOTICE"
+            for target in linux-amd64 linux-arm64; do
+              archive="$GITHUB_WORKSPACE/console/.public/$product/stable/$product-$VERSION-$BUILD_NUMBER-$target.tar.gz"
+              tar -C "$GITHUB_WORKSPACE/$product/bin" -czf "$archive" \
+                "$product-$target" "$product.yml" LICENSE NOTICE config
+              tar -tzf "$archive" >/dev/null
+              sha512sum "$archive" > "$archive.sha512"
+            done
+          done
+          cat > "$GITHUB_WORKSPACE/console/.public/.bundle-manifest" <<MANIFEST
+          version=$VERSION
+          build_number=$BUILD_NUMBER
+          targets=linux-amd64 linux-arm64
+          agent_source=$(git -C agent rev-parse HEAD)
+          gateway_source=$(git -C gateway rev-parse HEAD)
+          framework_source=$(git -C framework rev-parse HEAD)
+          MANIFEST
+          find console/.public -type f -printf '%p (%s bytes)\n' | sort
+
+      - name: Compile Console for amd64 and arm64
+        run: |
+          set -euo pipefail
+          cd console
+          for target in linux-amd64 linux-arm64; do
+            OFFLINE_BUILD=true make "build-$target" \
+              OLDGOPATH="$HOME/go" GOPATH="$HOME/go" \
+              FRAMEWORK_FOLDER="$GITHUB_WORKSPACE/framework" \
+              VFS_PATH="$HOME/vfs" VERSION="$VERSION" \
+              BUILD_NUMBER="$BUILD_NUMBER" EOL="$EOL"
+            test -s "bin/console-$target"
+          done
+          rm -rf bin/config
+          cp -a config bin/config
+          permission_file="$GITHUB_WORKSPACE/console/modules/security/realm/authc/native/permission.json"
+          if [[ -f "$permission_file" ]]; then cp "$permission_file" bin/config/; fi
+          find bin -type f -name '*.go' -delete
+          cp "$GITHUB_WORKSPACE/framework/LICENSE" bin/LICENSE
+          cat "$GITHUB_WORKSPACE/framework/NOTICE" NOTICE > bin/NOTICE
+          rm -rf bin/.public
+          cp -a .public bin/.public
+          for product in agent gateway; do
+            for arch in amd64 arm64; do
+              archive="bin/.public/$product/stable/$product-$VERSION-$BUILD_NUMBER-linux-$arch.tar.gz"
+              test -s "$archive"
+              test -s "$archive.sha512"
+            done
+          done
+          du -sh bin/.public
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Login to internal registry
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ secrets.INFINI_DOCKER_REGISTRY }}
+          username: ${{ secrets.INFINI_DOCKER_USERNAME }}
+          password: ${{ secrets.INFINI_DOCKER_PASSWORD }}
+
+      - name: Build and push Console Bundle image
+        uses: docker/build-push-action@v7
+        with:
+          context: console/bin
+          file: products/console/Dockerfile.bundle
+          target: prod
+          platforms: |
+            linux/amd64
+            linux/arm64
+          push: true
+          tags: |
+            ${{ env.IMAGE_PREFIX }}/console:${{ env.VERSION }}
+            ${{ env.IMAGE_PREFIX }}/console:${{ env.VERSION }}-${{ env.BUILD_NUMBER }}
+          cache-from: type=gha,scope=console-bundle
+          cache-to: type=gha,scope=console-bundle,mode=max
+
+      - name: Build and push Gateway image
+        uses: docker/build-push-action@v7
+        with:
+          context: gateway/bin
+          file: products/gateway/Dockerfile.bundle
+          target: prod
+          platforms: |
+            linux/amd64
+            linux/arm64
+          push: true
+          tags: |
+            ${{ env.IMAGE_PREFIX }}/gateway:${{ env.VERSION }}
+            ${{ env.IMAGE_PREFIX }}/gateway:${{ env.VERSION }}-${{ env.BUILD_NUMBER }}
+          cache-from: type=gha,scope=gateway-bundle
+          cache-to: type=gha,scope=gateway-bundle,mode=max
