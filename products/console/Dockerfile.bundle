@@ -5,6 +5,7 @@ ARG TARGETVARIANT
 
 WORKDIR /
 COPY ["config", "/config"]
+COPY [".public", "/.public"]
 COPY ["console-linux-${TARGETARCH}${TARGETVARIANT:+${TARGETVARIANT}}", "console.yml", "LICENSE", "NOTICE", "/"]
 RUN ln -sf console-* console \
  && cp -L console /console-bin
@@ -19,6 +20,7 @@ COPY --from=builder /console.yml /console.yml
 COPY --from=builder /LICENSE /LICENSE
 COPY --from=builder /NOTICE /NOTICE
 COPY --from=builder /config /config
+COPY --from=builder /.public /.public
 
 WORKDIR /
 VOLUME ["/config", "/data"]
