@@ -326,6 +326,11 @@ jobs:
           set -euo pipefail
           cd "$GITHUB_WORKSPACE/agent"
           echo 'Resolving Agent and Agent Enterprise Plugin Go dependencies...'
+          # The enterprise plugin still imports the legacy github.com/docker/docker paths.
+          # Docker v29 split these packages into github.com/moby/moby modules, so keep
+          # the legacy imports on the final monolithic Docker SDK release.
+          go mod edit -replace=github.com/docker/docker/api=github.com/docker/docker@v28.5.2+incompatible
+          go mod edit -replace=github.com/docker/docker/client=github.com/docker/docker@v28.5.2+incompatible
           go mod tidy
           go mod download
 
