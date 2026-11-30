@@ -328,6 +328,15 @@ jobs:
         run: |
           set -euo pipefail
           cd "$GITHUB_WORKSPACE/agent"
+          echo 'Generating Agent static assets and plugin registry before resolving Go modules...'
+          # main.go imports agent/.public and agent/plugin. These packages are generated
+          # by the Makefile config target and are not present in a fresh source checkout.
+          OFFLINE_BUILD=true make config \
+            OLDGOPATH="$HOME/go" GOPATH="$HOME/go" \
+            FRAMEWORK_FOLDER="$GITHUB_WORKSPACE/framework"
+          test -s .public/static.go
+          test -s plugin/generated_plugins.go
+
           echo 'Resolving Agent and Agent Enterprise Plugin Go dependencies...'
           # The enterprise plugin still imports the legacy github.com/docker/docker paths.
           # Docker v29 split these packages into github.com/moby/moby modules, so keep
