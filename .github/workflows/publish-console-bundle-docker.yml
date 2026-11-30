@@ -170,12 +170,29 @@ jobs:
           git clone --depth=1 --branch console "${SSH_GITHUB_REPO}/framework-enterprise-plugins.git" \
             "$GITHUB_WORKSPACE/framework/plugins/enterprise"
 
+      # The bootstrap action runs scripts/env-init.sh, which prepares SSH and .net.json.
+      # Easysearch is hosted behind the Connect proxy, so start the tunnel before cloning it.
+      - name: Start Connect proxy for Easysearch checkout
+        run: |
+          set -euo pipefail
+          [[ -s "$GITHUB_WORKSPACE/.net.json" ]] || {
+            echo 'Connect config .net.json is missing; check env-init.sh and CONNECT_* secrets' >&2
+            exit 1
+          }
+          command -v connect >/dev/null || { echo 'connect binary is not installed' >&2; exit 1; }
+          connect -c "$GITHUB_WORKSPACE/.net.json" >/dev/null 2>&1 &
+          CONNECT_PID=$!
+          echo "Connect started with pid ${CONNECT_PID}"
+          sleep 5
+          kill -0 "$CONNECT_PID" || { echo 'Connect proxy exited during startup' >&2; exit 1; }
+
       - name: Checkout Easysearch UI sources over SSH
         env:
           BRANCH: main
         run: |
           set -euo pipefail
           [[ -n "${SSH_GIT_REPO}" ]] || { echo 'SSH_GIT_REPO secret is empty' >&2; exit 1; }
+          [[ -f "$HOME/.ssh/github" ]] || { echo 'GitHub SSH key was not initialized by env-init.sh' >&2; exit 1; }
           git clone --depth=1 --branch "$BRANCH" --sparse "${SSH_GIT_REPO}/easysearch" \
             "$GITHUB_WORKSPACE/easysearch"
           (cd "$GITHUB_WORKSPACE/easysearch" && git sparse-checkout set plugins/ui)
