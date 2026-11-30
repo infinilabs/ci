@@ -46,11 +46,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
-      SSH_GIT_REPO: ${{ secrets.SSH_GIT_REPO }}
-      SSH_GITHUB_REPO: ${{ secrets.SSH_GITHUB_REPO }}
-      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-      SSH_GITEA_PRIVATE_KEY: ${{ secrets.SSH_GITEA_PRIVATE_KEY }}
-      SSH_CONFIG: ${{ secrets.SSH_CONFIG }}
       INFINI_DOCKER_REGISTRY: ${{ secrets.INFINI_DOCKER_REGISTRY }}
       INFINI_DOCKER_USERNAME: ${{ secrets.INFINI_DOCKER_USERNAME }}
       INFINI_DOCKER_PASSWORD: ${{ secrets.INFINI_DOCKER_PASSWORD }}
@@ -70,13 +65,10 @@ jobs:
         run: |
           set -euo pipefail
           BUILD_NUMBER="${BUILD_NUMBER_INPUT:-${GITHUB_RUN_NUMBER}}"
-          REGISTRY="${INFINI_DOCKER_REGISTRY%/}"
-          REGISTRY="${REGISTRY#https://}"
-          REGISTRY="${REGISTRY#http://}"
-          [[ -n "$REGISTRY" ]] || { echo 'INFINI_DOCKER_REGISTRY secret is empty' >&2; exit 1; }
+          DEV_DOCKER_REPO=$(echo "${INFINI_DOCKER_REGISTRY}" | sed 's|/$||;s|https://||;s|http://||')
+          [[ -n "$DEV_DOCKER_REPO" ]] || { echo 'INFINI_DOCKER_REGISTRY secret is empty' >&2; exit 1; }
           echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
-          echo "REGISTRY=$REGISTRY" >> "$GITHUB_ENV"
-          echo "IMAGE_PREFIX=$REGISTRY/infinilabs" >> "$GITHUB_ENV"
+          echo "DEV_REPO_NAME=$DEV_DOCKER_REPO/infinilabs" >> "$GITHUB_ENV"
           echo "EOL=$(date -u -d '+1 year' '+%Y-12-31T10:10:10Z')" >> "$GITHUB_ENV"
           echo "BUILD_DATE=$(date '+%Y-%m-%d %H:%M:%S')" >> "$GITHUB_ENV"
           echo "Publishing version ${VERSION}-${BUILD_NUMBER}"
@@ -109,15 +101,52 @@ jobs:
           ref: ${{ inputs.PUBLISH_GATEWAY_BRANCH }}
           path: gateway
 
-      - name: Checkout private build dependencies
-        run: |
-          set -euo pipefail
-          git clone --depth 1 "${SSH_GITHUB_REPO}/license.git" license
-          git clone --depth 1 --branch main "${SSH_GITHUB_REPO}/migration-enterprise-plugins.git" console/plugin/enterprise
-          git clone --depth 1 --branch main "${SSH_GITHUB_REPO}/agent-enterprise-plugin.git" agent/plugin/enterprise
-          git clone --depth 1 --branch console "${SSH_GITHUB_REPO}/framework-enterprise-plugins.git" framework/plugins/enterprise
-          git clone --depth 1 --branch main --filter=blob:none --sparse "${SSH_GIT_REPO}/easysearch.git" easysearch
-          git -C easysearch sparse-checkout set plugins/ui
+      # Use HTTPS checkout with X_TOKEN for private repositories; no SSH keys or SSH URLs.
+      - name: Checkout license
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.GIT_REPO }}/license
+          token: ${{ secrets.X_TOKEN }}
+          path: license
+          fetch-depth: 1
+
+      - name: Checkout migration enterprise plugins
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.GIT_REPO }}/migration-enterprise-plugins
+          token: ${{ secrets.X_TOKEN }}
+          ref: main
+          path: console/plugin/enterprise
+          fetch-depth: 1
+
+      - name: Checkout Agent enterprise plugins
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.GIT_REPO }}/agent-enterprise-plugin
+          token: ${{ secrets.X_TOKEN }}
+          ref: main
+          path: agent/plugin/enterprise
+          fetch-depth: 1
+
+      - name: Checkout Framework enterprise plugins
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.GIT_REPO }}/framework-enterprise-plugins
+          token: ${{ secrets.X_TOKEN }}
+          ref: console
+          path: framework/plugins/enterprise
+          fetch-depth: 1
+
+      - name: Checkout Easysearch UI sources
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.GIT_REPO }}/easysearch
+          token: ${{ secrets.X_TOKEN }}
+          ref: main
+          path: easysearch
+          fetch-depth: 1
+          sparse-checkout: plugins/ui
+          sparse-checkout-cone-mode: true
 
       - name: Setup Go and Node toolchains
         uses: actions/setup-go@v7
@@ -270,7 +299,7 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
-      - name: Login to internal registry
+      - name: Login to Dev Docker registry
         uses: docker/login-action@v4
         with:
           registry: ${{ secrets.INFINI_DOCKER_REGISTRY }}
@@ -288,8 +317,8 @@ jobs:
             linux/arm64
           push: true
           tags: |
-            ${{ env.IMAGE_PREFIX }}/console:${{ env.VERSION }}
-            ${{ env.IMAGE_PREFIX }}/console:${{ env.VERSION }}-${{ env.BUILD_NUMBER }}
+            ${{ env.DEV_REPO_NAME }}/console:${{ env.VERSION }}-${{ env.BUILD_NUMBER }}
+            ${{ env.DEV_REPO_NAME }}/console:${{ env.VERSION }}
           cache-from: type=gha,scope=console-bundle
           cache-to: type=gha,scope=console-bundle,mode=max
 
@@ -304,7 +333,7 @@ jobs:
             linux/arm64
           push: true
           tags: |
-            ${{ env.IMAGE_PREFIX }}/gateway:${{ env.VERSION }}
-            ${{ env.IMAGE_PREFIX }}/gateway:${{ env.VERSION }}-${{ env.BUILD_NUMBER }}
+            ${{ env.DEV_REPO_NAME }}/gateway:${{ env.VERSION }}-${{ env.BUILD_NUMBER }}
+            ${{ env.DEV_REPO_NAME }}/gateway:${{ env.VERSION }}
           cache-from: type=gha,scope=gateway-bundle
           cache-to: type=gha,scope=gateway-bundle,mode=max
