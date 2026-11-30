@@ -129,12 +129,22 @@ jobs:
           ref: ${{ env.FRAMEWORK_BRANCH }}
           path: framework
 
+      - name: Log framework checkout revision
+        run: |
+          cd "$GITHUB_WORKSPACE/framework"
+          echo "Checkout framework repo $(git log -1 --pretty=format:'%h, %ad' --date=iso)"
+
       - name: Checkout Console
         uses: actions/checkout@v7
         with:
           repository: ${{ vars.GIT_REPO }}/console
           ref: ${{ env.CONSOLE_BRANCH }}
           path: console
+
+      - name: Log console checkout revision
+        run: |
+          cd "$GITHUB_WORKSPACE/console"
+          echo "Checkout console repo $(git log -1 --pretty=format:'%h, %ad' --date=iso)"
 
       - name: Checkout Agent
         uses: actions/checkout@v7
@@ -143,12 +153,22 @@ jobs:
           ref: ${{ env.AGENT_BRANCH }}
           path: agent
 
+      - name: Log agent checkout revision
+        run: |
+          cd "$GITHUB_WORKSPACE/agent"
+          echo "Checkout agent repo $(git log -1 --pretty=format:'%h, %ad' --date=iso)"
+
       - name: Checkout Gateway
         uses: actions/checkout@v7
         with:
           repository: ${{ vars.GIT_REPO }}/gateway
           ref: ${{ env.GATEWAY_BRANCH }}
           path: gateway
+
+      - name: Log gateway checkout revision
+        run: |
+          cd "$GITHUB_WORKSPACE/gateway"
+          echo "Checkout gateway repo $(git log -1 --pretty=format:'%h, %ad' --date=iso)"
 
       # License must be cloned over SSH, matching publish-console-branch.yml.
       - name: Checkout License over SSH
@@ -157,6 +177,8 @@ jobs:
           [[ -n "${SSH_GITHUB_REPO}" ]] || { echo 'SSH_GITHUB_REPO secret is empty' >&2; exit 1; }
           [[ -f "$HOME/.ssh/github" ]] || { echo 'GitHub SSH key was not initialized by bootstrap' >&2; exit 1; }
           git clone --depth=1 "${SSH_GITHUB_REPO}/license" "$GITHUB_WORKSPACE/license"
+          cd "$GITHUB_WORKSPACE/license"
+          echo "Checkout license repo $(git log -1 --pretty=format:'%h, %ad' --date=iso)"
 
       # Enterprise repositories are private and must use the SSH setup from bootstrap.
       # Keep these clone commands aligned with publish-console-branch.yml.
@@ -166,18 +188,24 @@ jobs:
           [[ -n "${SSH_GITHUB_REPO}" ]] || { echo 'SSH_GITHUB_REPO secret is empty' >&2; exit 1; }
           git clone --depth=1 --branch main "${SSH_GITHUB_REPO}/migration-enterprise-plugins.git" \
             "$GITHUB_WORKSPACE/console/plugin/enterprise"
+          cd "$GITHUB_WORKSPACE/console/plugin/enterprise"
+          echo "Checkout migration-enterprise-plugins repo $(git log -1 --pretty=format:'%h, %ad' --date=iso)"
 
       - name: Checkout Agent enterprise plugins over SSH
         run: |
           set -euo pipefail
           git clone --depth=1 "${SSH_GITHUB_REPO}/agent-enterprise-plugin.git" \
             "$GITHUB_WORKSPACE/agent/plugin/enterprise"
+          cd "$GITHUB_WORKSPACE/agent/plugin/enterprise"
+          echo "Checkout agent-enterprise-plugin repo $(git log -1 --pretty=format:'%h, %ad' --date=iso)"
 
       - name: Checkout Framework enterprise plugins over SSH
         run: |
           set -euo pipefail
           git clone --depth=1 --branch console "${SSH_GITHUB_REPO}/framework-enterprise-plugins.git" \
             "$GITHUB_WORKSPACE/framework/plugins/enterprise"
+          cd "$GITHUB_WORKSPACE/framework/plugins/enterprise"
+          echo "Checkout framework-enterprise-plugins repo $(git log -1 --pretty=format:'%h, %ad' --date=iso)"
 
       # The bootstrap action runs scripts/env-init.sh, which prepares SSH and .net.json.
       # Easysearch is hosted behind the Connect proxy, so start the tunnel before cloning it.
@@ -204,7 +232,9 @@ jobs:
           [[ -f "$HOME/.ssh/github" ]] || { echo 'GitHub SSH key was not initialized by env-init.sh' >&2; exit 1; }
           git clone --depth=1 --branch "$BRANCH" --sparse "${SSH_GIT_REPO}/easysearch" \
             "$GITHUB_WORKSPACE/easysearch"
-          (cd "$GITHUB_WORKSPACE/easysearch" && git sparse-checkout set plugins/ui)
+          cd "$GITHUB_WORKSPACE/easysearch"
+          git sparse-checkout set plugins/ui
+          echo "Checkout easysearch repo $(git log -1 --pretty=format:'%h, %ad' --date=iso)"
 
       - name: Show checked-out source commits
         run: |
