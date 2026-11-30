@@ -426,6 +426,22 @@ jobs:
           done
           du -sh bin/.public
 
+      # Keep the generated self-hosted packages available for inspection even when
+      # Docker image publishing is disabled or fails later in the workflow.
+      - name: Upload Agent and Gateway bundles (amd64/arm64)
+        uses: actions/upload-artifact@v4
+        with:
+          name: console-gateway-bundles-${{ env.VERSION }}-${{ env.BUILD_NUMBER }}
+          path: |
+            console/.public/.bundle-manifest
+            console/.public/agent/stable/*.tar.gz
+            console/.public/agent/stable/*.sha512
+            console/.public/gateway/stable/*.tar.gz
+            console/.public/gateway/stable/*.sha512
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
 
