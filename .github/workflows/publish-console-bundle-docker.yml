@@ -318,7 +318,10 @@ jobs:
         run: |
           set -euo pipefail
           cd console/web
-          cnpm install --quiet --no-progress
+          # Use the upstream npm registry directly. The npmmirror mirror can lag
+          # newly published transitive packages (for example tldts-core).
+          echo "Installing Console web dependencies from https://registry.npmjs.org"
+          cnpm install --registry=https://registry.npmjs.org --quiet --no-progress
           cnpm run build --quiet
 
       - name: Prepare Agent enterprise modules
