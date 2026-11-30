@@ -1,0 +1,26 @@
+FROM infinilabs/baseos:alpine AS builder
+
+ARG TARGETARCH
+ARG TARGETVARIANT
+
+WORKDIR /
+COPY ["config", "/config"]
+COPY ["console-linux-${TARGETARCH}${TARGETVARIANT:+${TARGETVARIANT}}", "console.yml", "LICENSE", "NOTICE", "/"]
+RUN ln -sf console-* console \
+ && cp -L console /console-bin
+
+FROM infinilabs/baseos:alpine AS prod
+
+LABEL description="The easiest way to operate your own search platform."
+LABEL maintainer="Medcl、Hardy@INFINILabs <luohf@infinilabs.com>"
+
+COPY --from=builder /console-bin /console
+COPY --from=builder /console.yml /console.yml
+COPY --from=builder /LICENSE /LICENSE
+COPY --from=builder /NOTICE /NOTICE
+COPY --from=builder /config /config
+
+WORKDIR /
+VOLUME ["/config", "/data"]
+EXPOSE 9000 9443
+ENTRYPOINT ["/console"]
