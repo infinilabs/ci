@@ -180,6 +180,26 @@ jobs:
             "$GITHUB_WORKSPACE/easysearch"
           (cd "$GITHUB_WORKSPACE/easysearch" && git sparse-checkout set plugins/ui)
 
+      - name: Show checked-out source commits
+        run: |
+          set -euo pipefail
+          printf '\n%-34s %-12s %-12s %s\n' 'REPOSITORY' 'BRANCH' 'COMMIT' 'COMMIT MESSAGE'
+          printf '%s\n' "$(printf '%0.s-' {1..120})"
+          for repo in framework console agent gateway license \
+                      console/plugin/enterprise agent/plugin/enterprise \
+                      framework/plugins/enterprise easysearch; do
+            if [[ -d "$GITHUB_WORKSPACE/$repo/.git" ]]; then
+              branch=$(git -C "$GITHUB_WORKSPACE/$repo" branch --show-current)
+              commit=$(git -C "$GITHUB_WORKSPACE/$repo" log -1 --format='%h')
+              subject=$(git -C "$GITHUB_WORKSPACE/$repo" log -1 --format='%s')
+              printf '%-34s %-12s %-12s %s\n' "$repo" "${branch:-DETACHED}" "$commit" "$subject"
+            else
+              echo "ERROR: Git repository not found: $repo" >&2
+              exit 1
+            fi
+          done
+          echo
+
       - name: Setup Go and Node toolchains
         uses: actions/setup-go@v7
         with:
@@ -244,6 +264,14 @@ jobs:
           cd console/web
           cnpm install --quiet --no-progress
           cnpm run build --quiet
+
+      - name: Prepare Agent enterprise modules
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/agent"
+          echo 'Resolving Agent and Agent Enterprise Plugin Go dependencies...'
+          go mod tidy
+          go mod download
 
       - name: Prepare Gateway enterprise modules
         run: |
