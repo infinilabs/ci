@@ -79,6 +79,15 @@ jobs:
       SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
       SSH_GITEA_PRIVATE_KEY: ${{ secrets.SSH_GITEA_PRIVATE_KEY }}
       SSH_CONFIG: ${{ secrets.SSH_CONFIG }}
+      # Required by scripts/env-init.sh to generate .net.json for Connect.
+      LOCAL_HOST: ${{ secrets.LOCAL_HOST }}
+      LOCAL_PORT: ${{ secrets.LOCAL_PORT }}
+      CONNECT_SERVER: ${{ secrets.CONNECT_SERVER }}
+      CONNECT_PORT: ${{ secrets.CONNECT_PORT }}
+      CONNECT_KEY: ${{ secrets.CONNECT_KEY }}
+      CONNECT_TIMEOUT: ${{ vars.CONNECT_TIMEOUT }}
+      CONNECT_MODE: ${{ vars.CONNECT_MODE }}
+      CONNECT_METHOD: ${{ secrets.CONNECT_METHOD }}
       VERSION: ${{ inputs.PUBLISH_VERSION || '1.31.1' }}
       CONSOLE_BRANCH: ${{ inputs.PUBLISH_CONSOLE_BRANCH || 'optimize_pages' }}
       AGENT_BRANCH: ${{ inputs.PUBLISH_AGENT_BRANCH || 'for_console_agent' }}
