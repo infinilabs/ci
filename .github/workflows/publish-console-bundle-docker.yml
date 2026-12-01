@@ -364,12 +364,19 @@ jobs:
         run: |
           set -euo pipefail
           for product in agent gateway; do
+            cd "$GITHUB_WORKSPACE/$product"
             for target in linux-amd64 linux-arm64; do
-              (cd "$GITHUB_WORKSPACE/$product" && OFFLINE_BUILD=true make "build-$target" \
+              echo "Building $product $target..."
+              build_started=$SECONDS
+              # The preparation steps already generated static assets and plugin registries.
+              # Skip the config prerequisite to avoid re-running gofmt, VFS generation,
+              # and plugin discovery for every architecture; refresh only build metadata.
+              OFFLINE_BUILD=true make -o config update-generated-file "build-$target" \
                 OLDGOPATH="$HOME/go" GOPATH="$HOME/go" \
                 FRAMEWORK_FOLDER="$GITHUB_WORKSPACE/framework" \
                 VFS_PATH="$HOME/vfs" VERSION="$VERSION" \
-                BUILD_NUMBER="$BUILD_NUMBER" EOL="$EOL")
+                BUILD_NUMBER="$BUILD_NUMBER" EOL="$EOL"
+              echo "Built $product $target in $((SECONDS-build_started))s"
               test -s "$GITHUB_WORKSPACE/$product/bin/$product-$target"
             done
             mkdir -p "$GITHUB_WORKSPACE/console/.public/$product/stable"
@@ -400,12 +407,25 @@ jobs:
         run: |
           set -euo pipefail
           cd console
+          # Build Console's static.go and plugin registry once, after web assets and
+          # Agent/Gateway bundles have been staged under .public.
+          echo 'Preparing Console generated assets once for both architectures...'
+          OFFLINE_BUILD=true make config \
+            OLDGOPATH="$HOME/go" GOPATH="$HOME/go" \
+            FRAMEWORK_FOLDER="$GITHUB_WORKSPACE/framework" \
+            VFS_PATH="$HOME/vfs" VERSION="$VERSION" \
+            BUILD_NUMBER="$BUILD_NUMBER" EOL="$EOL"
           for target in linux-amd64 linux-arm64; do
-            OFFLINE_BUILD=true make "build-$target" \
+            echo "Building Console $target..."
+            build_started=$SECONDS
+            # Each build restores generated version files; regenerate only that metadata
+            # before the next architecture, without repeating format/VFS/plugin generation.
+            OFFLINE_BUILD=true make -o config update-generated-file "build-$target" \
               OLDGOPATH="$HOME/go" GOPATH="$HOME/go" \
               FRAMEWORK_FOLDER="$GITHUB_WORKSPACE/framework" \
               VFS_PATH="$HOME/vfs" VERSION="$VERSION" \
               BUILD_NUMBER="$BUILD_NUMBER" EOL="$EOL"
+            echo "Built Console $target in $((SECONDS-build_started))s"
             test -s "bin/console-$target"
           done
           rm -rf bin/config
