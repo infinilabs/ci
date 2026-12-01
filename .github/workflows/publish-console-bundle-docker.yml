@@ -397,11 +397,11 @@ jobs:
           version=$VERSION
           build_number=$BUILD_NUMBER
           targets=linux-amd64 linux-arm64
-          agent_source=$(git -C agent rev-parse HEAD)
-          gateway_source=$(git -C gateway rev-parse HEAD)
-          framework_source=$(git -C framework rev-parse HEAD)
+          agent_source=$(git -C "$GITHUB_WORKSPACE/agent" rev-parse HEAD)
+          gateway_source=$(git -C "$GITHUB_WORKSPACE/gateway" rev-parse HEAD)
+          framework_source=$(git -C "$GITHUB_WORKSPACE/framework" rev-parse HEAD)
           MANIFEST
-          find console/.public -type f -printf '%p (%s bytes)\n' | sort
+          find "$GITHUB_WORKSPACE/console/.public" -type f -printf '%P (%s bytes)\n' | sort
 
       - name: Compile Console for amd64 and arm64
         run: |
