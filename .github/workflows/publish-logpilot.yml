@@ -171,7 +171,7 @@ jobs:
       - name: Install cargo-zigbuild for ${{ matrix.product }}
         run: cargo install cargo-zigbuild --version 0.24.1 --locked
 
-      # protoc is required by tonic-build in logpilot-worker's build.rs to
+      # protoc is required by tonic-build in $PNAME-worker's build.rs to
       # compile the gRPC .proto sources (prost-build shells out to it).
       - name: Install protoc for ${{ matrix.product }} rust worker
         run: sudo apt-get update -qq && sudo apt-get install -y -qq protobuf-compiler
@@ -270,7 +270,7 @@ jobs:
             cd $WORK/$PNAME && make build-$tag
           done
           # Rust worker: the target lives in the ROOT Makefile (not rust/);
-          # it cross-compiles linux amd64 + arm64 to bin/logpilot-worker-linux-<arch>
+          # it cross-compiles linux amd64 + arm64 to bin/$PNAME-worker-linux-<arch>
           cd $WORK/$PNAME && make build-rust-linux
 
       - name: Build ${{ matrix.product }} check
@@ -284,9 +284,8 @@ jobs:
           done
           # Rust worker binaries, one per linux arch (static musl)
           for arch in amd64 arm64; do
-            [ -f "$WORK/$PNAME/bin/logpilot-worker-linux-$arch" ] || { echo "Build logpilot-worker failed with not found logpilot-worker-linux-$arch" && exit 1; }
+            [ -f "$WORK/$PNAME/bin/$PNAME-worker-linux-$arch" ] || { echo "Build $PNAME-worker failed with not found $PNAME-worker-linux-$arch" && exit 1; }
           done
-          ls -lrt $WORK/$PNAME/bin/logpilot-worker-linux-*
 
       - name: Build ${{ matrix.product }} License and notice process
         run: |
@@ -322,11 +321,22 @@ jobs:
             else
               tar zcf $WORK/$PNAME-$VERSION-$BUILD_NUMBER-$TAG.tar.gz $BASE_FILES $EXTRA_FILES
             fi
+          
+            # ---- worker：<PNAME>-worker-<ext> ----
+            WORKER_BIN="$PNAME-worker-$EXT"
+            if [ -f "$WORKER_BIN" ]; then
+              echo "Archive $PNAME-worker-$p1-$p2 with [ VERSION $VERSION | BUILD_NUMBER $BUILD_NUMBER ] at $BUILD_DATE"
+              WORKER_FILES="$WORKER_BIN LICENSE NOTICE"
+              if [[ "$p1" == "win" ]] || [[ "$p1" == "darwin" ]]; then
+                zip -qr $WORK/$PNAME-worker-$VERSION-$BUILD_NUMBER-$TAG.zip $WORKER_FILES
+              else
+                tar zcf $WORK/$PNAME-worker-$VERSION-$BUILD_NUMBER-$TAG.tar.gz $WORKER_FILES
+              fi
+            fi
           done
           ls -lrt $WORK/$PNAME-$VERSION-*.*
                       
       - name: Upload ${{ matrix.product }} files
-        if: false
         run: | 
           cd $WORK
           for tag in $TARGETS; do
