@@ -141,6 +141,27 @@ jobs:
       - name: Check ${{ matrix.product }} go toolchain
         run: go version && go env
 
+      # Rust worker (rust/): cross-compiled to static musl for linux amd64 +
+      # arm64 via cargo-zigbuild (zig acts as the linker, so no system
+      # cross-toolchain is needed on the runner). Versions are PINNED: an
+      # unpinned zig + zigbuild drift independently and break the build.
+      # Verified combo: cargo-zigbuild 0.24.1 + zig 0.16.0.
+      - name: Setup ${{ matrix.product }} rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl, aarch64-unknown-linux-musl
+
+      - name: Setup zig for ${{ matrix.product }} rust worker
+        uses: mlugg/setup-zig@v1
+        with:
+          version: 0.16.0
+
+      - name: Install cargo-zigbuild for ${{ matrix.product }}
+        run: cargo install cargo-zigbuild --version 0.24.1 --locked
+
+      - name: Check ${{ matrix.product }} rust toolchain
+        run: rustc --version && cargo --version && cargo-zigbuild --version && zig version
+
       - name: Set up Node.js for ${{ matrix.product }}
         uses: actions/setup-node@v7
         with:
@@ -231,7 +252,9 @@ jobs:
           for tag in $TARGETS; do
             cd $WORK/$PNAME && make build-$tag
           done
-          (cd $WORK/$PNAME/rust && make build-rust-linux)
+          # Rust worker: the target lives in the ROOT Makefile (not rust/);
+          # it cross-compiles linux amd64 + arm64 to bin/logpilot-worker-linux-<arch>
+          cd $WORK/$PNAME && make build-rust-linux
 
       - name: Build ${{ matrix.product }} check
         run: |
@@ -242,7 +265,11 @@ jobs:
             [[ "$p1" == "win" ]] && TAG="$TAG.exe"
             [ -f "$WORK/$PNAME/bin/$PNAME-$TAG" ] || { echo "Build $PNAME failed with not found $PNAME-$TAG" && exit 1; }
           done
-          ls -lrt $WORK/$PNAME/rust/target/release/logpilot
+          # Rust worker binaries, one per linux arch (static musl)
+          for arch in amd64 arm64; do
+            [ -f "$WORK/$PNAME/bin/logpilot-worker-linux-$arch" ] || { echo "Build logpilot-worker failed with not found logpilot-worker-linux-$arch" && exit 1; }
+          done
+          ls -lrt $WORK/$PNAME/bin/logpilot-worker-linux-*
 
       - name: Build ${{ matrix.product }} License and notice process
         run: |
