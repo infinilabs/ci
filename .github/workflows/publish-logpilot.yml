@@ -342,7 +342,7 @@ jobs:
           for tag in $TARGETS; do
             IFS='-' read -r p1 p2 <<< "$tag"
             TAG="$(echo $p1|sed 's/darwin/mac/;s/win/windows/')-$p2"
-            echo "Upload $PNAME with $VERSION-$BUILD_NUMBER at $PWD"
+            echo "Upload $PNAME-$VERSION-$BUILD_NUMBER-$TAG.zip ..."
             if [[ "$p1" == "win" ]] || [[ "$p1" == "darwin" ]]; then
                 if [ -f $WORK/$PNAME-$VERSION-$BUILD_NUMBER-$TAG.zip ]; then
                     (cd $WORK && sha512sum $PNAME-$VERSION-$BUILD_NUMBER-$TAG.zip > $PNAME-$VERSION-$BUILD_NUMBER-$TAG.zip.sha512)
