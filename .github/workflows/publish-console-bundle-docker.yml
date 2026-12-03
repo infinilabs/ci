@@ -472,7 +472,15 @@ jobs:
           cp "$GITHUB_WORKSPACE/framework/LICENSE" bin/LICENSE
           cat "$GITHUB_WORKSPACE/framework/NOTICE" NOTICE > bin/NOTICE
           rm -rf bin/.public
-          cp -a .public bin/.public
+          mkdir -p bin/.public
+          # static.go has already been compiled into the Console binary. It is
+          # generated VFS source (about 110 MB), not a runtime asset, so do not
+          # copy it into the final image context. Keep all other .public files,
+          # including the Agent/Gateway bundles and their checksums.
+          rsync -a --exclude='/static.go' .public/ bin/.public/
+          test ! -e bin/.public/static.go
+          echo '--- Runtime .public contents (static.go excluded) ---'
+          du -sh .public bin/.public
           for product in agent gateway; do
             for arch in amd64 arm64; do
               archive="bin/.public/$product/stable/$product-$VERSION-$BUILD_NUMBER-linux-$arch.tar.gz"
