@@ -60,7 +60,10 @@ ifneq "$(DEV)" ""
 endif
 
 GO        := go
-GOBUILD  := CGO_ENABLED=$(APP_NEED_CGO) $(GO) build -a $(FRAMEWORK_DEVEL_BUILD) -gcflags=all="-l -B"  -ldflags '-static' -ldflags='-s -w' -gcflags "-m"  --work $(GOBUILD_FLAGS)
+# Keep forced rebuilds as the default for existing product build pipelines.
+# CI can clear GO_BUILD_REBUILD for repeatable builds that should reuse Go build cache.
+GO_BUILD_REBUILD ?= -a
+GOBUILD  := CGO_ENABLED=$(APP_NEED_CGO) $(GO) build $(GO_BUILD_REBUILD) $(FRAMEWORK_DEVEL_BUILD) -gcflags=all="-l -B"  -ldflags '-static' -ldflags='-s -w' -gcflags "-m"  --work $(GOBUILD_FLAGS)
 GOBUILDDBG  := CGO_ENABLED=$(APP_NEED_CGO) $(GO) build -a $(FRAMEWORK_DEVEL_BUILD) -ldflags -v -gcflags "all=-N -l" --work $(GOBUILD_FLAGS)
 GOBUILDNCGO  := CGO_ENABLED=1 $(GO) build -ldflags -s $(GOBUILD_FLAGS)
 GOTEST   := CGO_ENABLED=$(APP_NEED_CGO) $(GO) test -ldflags -s

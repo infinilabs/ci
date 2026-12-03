@@ -453,7 +453,11 @@ jobs:
             build_started=$SECONDS
             # Each build restores generated version files; regenerate only that metadata
             # before the next architecture, without repeating format/VFS/plugin generation.
+            # Go's build cache is content-addressed and includes source, toolchain,
+            # target architecture, and compiler flags. Do not force -a here: it
+            # disables cache reuse and recompiles every dependency for both targets.
             OFFLINE_BUILD=true make -o config update-generated-file "build-$target" \
+              GO_BUILD_REBUILD= \
               OLDGOPATH="$HOME/go" GOPATH="$HOME/go" \
               FRAMEWORK_FOLDER="$GITHUB_WORKSPACE/framework" \
               VFS_PATH="$HOME/vfs" VERSION="$VERSION" \
