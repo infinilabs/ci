@@ -407,14 +407,47 @@ jobs:
         run: |
           set -euo pipefail
           cd console
+          # The archives must remain on disk for Console download endpoints, but must
+          # never be embedded into Console's static VFS. Report both sizes separately.
+          echo '--- .public size before VFS generation ---'
+          du -sh .public
+          for product in agent gateway; do
+            echo "--- $product bundle sizes ---"
+            find ".public/$product/stable" -maxdepth 1 -type f -name '*.tar.gz' -printf '%f %s bytes\n' | sort
+            for arch in amd64 arm64; do
+              archive=".public/$product/stable/$product-$VERSION-$BUILD_NUMBER-linux-$arch.tar.gz"
+              test -s "$archive"
+              test -s "$archive.sha512"
+            done
+          done
+
           # Build Console's static.go and plugin registry once, after web assets and
           # Agent/Gateway bundles have been staged under .public.
           echo 'Preparing Console generated assets once for both architectures...'
+          config_started=$SECONDS
           OFFLINE_BUILD=true make config \
             OLDGOPATH="$HOME/go" GOPATH="$HOME/go" \
             FRAMEWORK_FOLDER="$GITHUB_WORKSPACE/framework" \
             VFS_PATH="$HOME/vfs" VERSION="$VERSION" \
             BUILD_NUMBER="$BUILD_NUMBER" EOL="$EOL"
+          echo "Console make config completed in $((SECONDS-config_started))s"
+
+          echo '--- Generated Console VFS diagnostics ---'
+          test -s .public/static.go
+          stat -c 'static.go: %s bytes' .public/static.go
+          du -sh .public
+          # VFS is invoked from .public with '.' as its input, so paths include './'.
+          # Fail immediately if either product archive directory leaks into static.go.
+          if grep -Eq 'FileName:[[:space:]]+"\./(agent|gateway)/stable/' .public/static.go; then
+            echo 'ERROR: Agent/Gateway archives were embedded in Console VFS' >&2
+            grep -En 'FileName:[[:space:]]+"\./(agent|gateway)/stable/' .public/static.go | head -20 >&2
+            exit 1
+          fi
+          echo 'PASS: Agent/Gateway stable archives are excluded from Console VFS.'
+          # Print a sample of the remaining VFS paths to make it clear that UI assets
+          # are still embedded; do not silently accept an empty or archive-only VFS.
+          grep -m 10 -E 'FileName:' .public/static.go || true
+
           for target in linux-amd64 linux-arm64; do
             echo "Building Console $target..."
             build_started=$SECONDS
@@ -425,8 +458,11 @@ jobs:
               FRAMEWORK_FOLDER="$GITHUB_WORKSPACE/framework" \
               VFS_PATH="$HOME/vfs" VERSION="$VERSION" \
               BUILD_NUMBER="$BUILD_NUMBER" EOL="$EOL"
-            echo "Built Console $target in $((SECONDS-build_started))s"
-            test -s "bin/console-$target"
+            elapsed=$((SECONDS-build_started))
+            binary="bin/console-$target"
+            test -s "$binary"
+            stat -c "Built $binary: %s bytes" "$binary"
+            echo "Built Console $target in ${elapsed}s"
           done
           rm -rf bin/config
           cp -a config bin/config
