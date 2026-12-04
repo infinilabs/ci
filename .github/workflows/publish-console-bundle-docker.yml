@@ -230,7 +230,7 @@ jobs:
           set -euo pipefail
           [[ -n "${SSH_GIT_REPO}" ]] || { echo 'SSH_GIT_REPO secret is empty' >&2; exit 1; }
           [[ -f "$HOME/.ssh/github" ]] || { echo 'GitHub SSH key was not initialized by env-init.sh' >&2; exit 1; }
-          git clone --depth=1 --branch "$BRANCH" --sparse "${SSH_GIT_REPO}/easysearch" \
+          git clone --filter=blob:none --depth=1 --branch "$BRANCH" --sparse "${SSH_GIT_REPO}/easysearch" \
             "$GITHUB_WORKSPACE/easysearch"
           cd "$GITHUB_WORKSPACE/easysearch"
           git sparse-checkout set plugins/ui
@@ -436,11 +436,11 @@ jobs:
           test -s .public/static.go
           stat -c 'static.go: %s bytes' .public/static.go
           du -sh .public
-          # VFS is invoked from .public with '.' as its input, so paths include './'.
+          # VFS records paths relative to .public, without a leading './'.
           # Fail immediately if either product archive directory leaks into static.go.
-          if grep -Eq 'FileName:[[:space:]]+"\./(agent|gateway)/stable/' .public/static.go; then
+          if grep -Eq 'FileName:[[:space:]]+"(\./)?(agent|gateway)/stable/' .public/static.go; then
             echo 'ERROR: Agent/Gateway archives were embedded in Console VFS' >&2
-            grep -En 'FileName:[[:space:]]+"\./(agent|gateway)/stable/' .public/static.go | head -20 >&2
+            grep -En 'FileName:[[:space:]]+"(\./)?(agent|gateway)/stable/' .public/static.go | head -20 >&2
             exit 1
           fi
           echo 'PASS: Agent/Gateway stable archives are excluded from Console VFS.'
