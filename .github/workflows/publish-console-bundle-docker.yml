@@ -170,6 +170,18 @@ jobs:
           cd "$GITHUB_WORKSPACE/gateway"
           echo "Checkout gateway repo $(git log -1 --pretty=format:'%h, %ad' --date=iso)"
 
+      - name: Apply Gateway SERVICE_TYPE patch
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/gateway"
+          PATCH="$GITHUB_WORKSPACE/patches/0001-gateway-service-type-env.patch"
+          test -s "$PATCH"
+          git apply --check "$PATCH"
+          git apply "$PATCH"
+          grep -q 'serviceTypeEnv.*SERVICE_TYPE' internal/managed/module.go
+          echo 'Applied Gateway SERVICE_TYPE patch:'
+          git diff --stat
+
       # License must be cloned over SSH, matching publish-console-branch.yml.
       - name: Checkout License over SSH
         run: |

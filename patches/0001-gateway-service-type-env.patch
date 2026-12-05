@@ -1,0 +1,125 @@
+diff --git a/go.mod b/go.mod
+index bcc75c0..93fd6e4 100644
+--- a/go.mod
++++ b/go.mod
+@@ -57,6 +57,7 @@ require (
+ 	github.com/dlclark/regexp2 v1.11.4 // indirect
+ 	github.com/dustin/go-humanize v1.0.1 // indirect
+ 	github.com/ebitengine/purego v0.10.0 // indirect
++	github.com/felixge/httpsnoop v1.1.0 // indirect
+ 	github.com/go-asn1-ber/asn1-ber v1.5.8-0.20250403174932-29230038a667 // indirect
+ 	github.com/go-ini/ini v1.67.0 // indirect
+ 	github.com/go-ldap/ldap/v3 v3.4.13 // indirect
+diff --git a/go.sum b/go.sum
+index 114e065..29290dd 100644
+--- a/go.sum
++++ b/go.sum
+@@ -70,6 +70,8 @@ github.com/emirpasic/gods v1.18.1 h1:FXtiHYKDGKCW2KzwZKx0iC0PQmdlorYgdFG9jPXJ1Bc
+ github.com/emirpasic/gods v1.18.1/go.mod h1:8tpGGwCnJ5H4r6BWwaV6OrWmMoPhUl5jm/FMNAnJvWQ=
+ github.com/fatih/color v1.18.0 h1:S8gINlzdQ840/4pfAwic/ZE0djQEH3wM94VfqLTZcOM=
+ github.com/fatih/color v1.18.0/go.mod h1:4FelSpRwEGDpQ12mAdzqdOukCy4u8WUtOY6lkT/6HfU=
++github.com/felixge/httpsnoop v1.1.0 h1:3YtUj32ZZkqZtt3sZZsClsymw/QDuVfpNhoA31zeORc=
++github.com/felixge/httpsnoop v1.1.0/go.mod h1:Zqxgdd+1Rkcz8euOqdr7lqgCRJztwr5hp9vDSi5UZCE=
+ github.com/fsnotify/fsnotify v1.10.1 h1:b0/UzAf9yR5rhf3RPm9gf3ehBPpf0oZKIjtpKrx59Ho=
+ github.com/fsnotify/fsnotify v1.10.1/go.mod h1:TLheqan6HD6GBK6PrDWyDPBaEV8LspOxvPSjC+bVfgo=
+ github.com/go-asn1-ber/asn1-ber v1.5.8-0.20250403174932-29230038a667 h1:BP4M0CvQ4S3TGls2FvczZtj5Re/2ZzkV9VwqPHH/3Bo=
+diff --git a/internal/managed/module.go b/internal/managed/module.go
+index 301c7a5..1cdba69 100644
+--- a/internal/managed/module.go
++++ b/internal/managed/module.go
+@@ -29,6 +29,7 @@ const (
+ 	gatewayConsoleCACertFileEnv     = "GATEWAY_CONSOLE_CA_CERT_FILE"
+ 	gatewayConsoleClientCertFileEnv = "GATEWAY_CONSOLE_CLIENT_CERT_FILE"
+ 	gatewayConsoleClientKeyFileEnv  = "GATEWAY_CONSOLE_CLIENT_KEY_FILE"
++	serviceTypeEnv                  = "SERVICE_TYPE"
+ )
+ 
+ var loadBootstrapToken = func() (string, error) {
+@@ -55,12 +56,33 @@ func (m *ManagedModule) Name() string {
+ }
+ 
+ func (m *ManagedModule) Setup() {
++	if err := configureGatewayServiceTypeFromEnvironment(); err != nil {
++		panic(fmt.Errorf("failed to configure Gateway service type: %w", err))
++	}
+ 	if err := configureManagedRegistrationFromEnvironment(); err != nil {
+ 		panic(fmt.Errorf("failed to configure managed gateway registration from environment: %w", err))
+ 	}
+ 	RegisterTokenExchangeCallback()
+ }
+ 
++// configureGatewayServiceTypeFromEnvironment maps the container-level SERVICE_TYPE
++// setting to the node label included in Gateway instance registration requests.
++// Other node labels are preserved, and an unset/empty environment variable leaves
++// the configuration file value unchanged.
++func configureGatewayServiceTypeFromEnvironment() error {
++	serviceType := strings.ToLower(strings.TrimSpace(os.Getenv(serviceTypeEnv)))
++	if serviceType == "" {
++		return nil
++	}
++
++	nodeConfig := &global.Env().SystemConfig.NodeConfig
++	if nodeConfig.Labels == nil {
++		nodeConfig.Labels = make(map[string]string)
++	}
++	nodeConfig.Labels["service_type"] = serviceType
++	return nil
++}
++
+ // configureManagedRegistrationFromEnvironment enables the existing managed registration
+ // flow for container deployments. The bootstrap token is kept separately from the
+ // exchanged manager API token so restarts never replace a valid long-lived token with
+diff --git a/internal/managed/module_test.go b/internal/managed/module_test.go
+index 358e59d..8f836e9 100644
+--- a/internal/managed/module_test.go
++++ b/internal/managed/module_test.go
+@@ -10,6 +10,7 @@ import (
+ 
+ 	"infini.sh/framework/core/config"
+ 	"infini.sh/framework/core/global"
++	"infini.sh/framework/core/model"
+ )
+ 
+ func TestConfigureManagedRegistrationFromEnvironmentBootstrapsOnce(t *testing.T) {
+@@ -323,3 +324,41 @@ func TestManagedRegistrationUsesConsoleURLAfterBootstrapRestart(t *testing.T) {
+ 		t.Fatalf("expected persisted manager token and Managed mode, got %#v", cfg)
+ 	}
+ }
++
++func TestConfigureGatewayServiceTypeFromEnvironment(t *testing.T) {
++	oldLabels := global.Env().SystemConfig.NodeConfig.Labels
++	t.Cleanup(func() { global.Env().SystemConfig.NodeConfig.Labels = oldLabels })
++
++	global.Env().SystemConfig.NodeConfig.Labels = map[string]string{
++		"environment":  "testing",
++		"service_type": "relay",
++	}
++	t.Setenv(serviceTypeEnv, " Migration ")
++
++	if err := configureGatewayServiceTypeFromEnvironment(); err != nil {
++		t.Fatalf("configure service type: %v", err)
++	}
++
++	info := model.GetInstanceInfo()
++	if got := info.Labels["service_type"]; got != "migration" {
++		t.Fatalf("expected registered service_type=migration, got %q", got)
++	}
++	if got := info.Labels["environment"]; got != "testing" {
++		t.Fatalf("expected existing node labels to be preserved, got %q", got)
++	}
++}
++
++func TestConfigureGatewayServiceTypeFromEnvironmentDoesNotOverrideWhenUnset(t *testing.T) {
++	oldLabels := global.Env().SystemConfig.NodeConfig.Labels
++	t.Cleanup(func() { global.Env().SystemConfig.NodeConfig.Labels = oldLabels })
++
++	global.Env().SystemConfig.NodeConfig.Labels = map[string]string{"service_type": "relay"}
++	t.Setenv(serviceTypeEnv, " ")
++
++	if err := configureGatewayServiceTypeFromEnvironment(); err != nil {
++		t.Fatalf("configure service type: %v", err)
++	}
++	if got := model.GetInstanceInfo().Labels["service_type"]; got != "relay" {
++		t.Fatalf("expected configured service_type to remain relay, got %q", got)
++	}
++}
