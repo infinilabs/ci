@@ -1,0 +1,100 @@
+name: Sync GitHub Actions to Gitee
+
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-gitee-actions
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout CI repository
+        uses: actions/checkout@v4
+
+      - name: Discover and sync referenced Actions
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [[ -z "${GITEE_TOKEN:-}" ]]; then
+            echo "::error::Repository secret GITEE_TOKEN is not configured."
+            exit 1
+          fi
+
+          mkdir -p "$RUNNER_TEMP/gitee-action-mirrors"
+          cat > "$RUNNER_TEMP/gitee-askpass" <<'ASKPASS'
+          #!/usr/bin/env bash
+          case "$1" in
+            *Username*) printf '%s\n' 'infinihardy' ;;
+            *Password*) printf '%s' "$GITEE_TOKEN" ;;
+            *) exit 1 ;;
+          esac
+          ASKPASS
+          chmod 700 "$RUNNER_TEMP/gitee-askpass"
+          export GIT_ASKPASS="$RUNNER_TEMP/gitee-askpass"
+          export GIT_TERMINAL_PROMPT=0
+
+          python3 - <<'PY' > "$RUNNER_TEMP/action-repos.txt"
+          import pathlib, re
+          refs = set()
+          for path in pathlib.Path('.github/workflows').rglob('*'):
+              if path.is_file() and path.suffix in {'.yml', '.yaml'}:
+                  content = path.read_text(encoding='utf-8', errors='replace')
+                  refs.update(re.findall(r'^\s*uses:\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)@', content, re.M))
+          # The Gitee mirror name is the upstream repository name. Fail closed
+          # rather than silently mapping two different upstreams to one repo.
+          by_name = {}
+          for ref in refs:
+              owner, name = ref.split('/', 1)
+              if name in by_name and by_name[name] != ref:
+                  raise SystemExit(f'Conflicting mirror name {name}: {by_name[name]} vs {ref}')
+              by_name[name] = ref
+          for name in sorted(by_name):
+              print(by_name[name])
+          print(f'Discovered {len(by_name)} distinct Action repositories', file=__import__('sys').stderr)
+          PY
+
+          while IFS= read -r upstream; do
+            [[ -n "$upstream" ]] || continue
+            name="${upstream##*/}"
+            api="https://gitee.com/api/v5/repos/ghactions/${name}"
+            status=$(curl -sS -o "$RUNNER_TEMP/gitee-repo.json" -w '%{http_code}' \
+              -H "Authorization: token ${GITEE_TOKEN}" "$api")
+
+            if [[ "$status" == "404" ]]; then
+              echo "Creating Gitee repository ghactions/${name} for ${upstream}"
+              curl --fail-with-body -sS -X POST \
+                -H "Authorization: token ${GITEE_TOKEN}" \
+                -H 'Content-Type: application/x-www-form-urlencoded' \
+                --data-urlencode "name=${name}" \
+                --data-urlencode "description=Mirror of GitHub Action ${upstream}" \
+                --data-urlencode 'private=false' \
+                --data-urlencode 'auto_init=false' \
+                'https://gitee.com/api/v5/orgs/ghactions/repos' >/dev/null
+            elif [[ "$status" != "200" ]]; then
+              echo "::error::Unable to inspect ghactions/${name}: Gitee API returned HTTP ${status}"
+              cat "$RUNNER_TEMP/gitee-repo.json"
+              exit 1
+            fi
+
+            mirror="$RUNNER_TEMP/gitee-action-mirrors/${name}.git"
+            rm -rf "$mirror"
+            echo "Syncing ${upstream} -> ghactions/${name}"
+            git clone --mirror "https://github.com/${upstream}.git" "$mirror"
+            # Mirror all branches and tags, including force-updates and deletions.
+            git -C "$mirror" push --force --prune --all "https://gitee.com/ghactions/${name}.git"
+            git -C "$mirror" push --force --prune --tags "https://gitee.com/ghactions/${name}.git"
+            rm -rf "$mirror"
+          done < "$RUNNER_TEMP/action-repos.txt"
+
+          echo 'All referenced Action repositories have been synchronized.'
