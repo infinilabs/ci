@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - name: Checkout CI repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Discover and sync referenced Actions
         env:
