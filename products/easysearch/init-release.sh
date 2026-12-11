@@ -30,10 +30,16 @@ if ! grep -q "public static final Version $JVER " "$FVER"; then
   # 7. 构建新的版本定义行
   RELEASE_VERSION_line="    public static final Version $JVER = new Version($id, org.apache.lucene.util.Version.LUCENE_$LUCENE_VERSION);"
 
-  # 8. 找到已发布的版本定义，并在其下一行插入快照版本定义
-  PUBLISH_JVER=$(echo "$BASE_VERSION" | tr '.' '_' | awk '{print "V_"$0}')
-  sed -i "/public static final Version $PUBLISH_JVER /a\\$RELEASE_VERSION_line" "$FVER"
+  # 8. 在最后一个版本定义后插入版本定义
+  last_version_line=$(grep -nE 'public static final Version V_[0-9]+_[0-9]+_[0-9]+ ' "$FVER" | tail -n 1 | cut -d: -f1)
+  if [[ -z "$last_version_line" || -z "$LUCENE_VERSION" ]]; then
+    echo "Cannot find an existing version definition with a Lucene version in $FVER" >&2
+    exit 1
+  fi
+  sed -i "${last_version_line}a\\$RELEASE_VERSION_line" "$FVER"
 fi
+
+grep -q "public static final Version $JVER " "$FVER"
 
 # 9. 更新 CURRENT
 sed -i "s/public static final Version CURRENT.*/public static final Version CURRENT = $JVER;/" "$FVER"
