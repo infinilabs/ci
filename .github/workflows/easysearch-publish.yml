@@ -99,6 +99,33 @@ jobs:
           echo "Connect started with pid $!"
           sleep 5
 
+      - name: Checkout Easysearch main and read scheduled version
+        if: ${{ github.event_name == 'schedule' }}
+        run: |
+          git clone --depth 1 --branch main --no-tags --single-branch --recurse-submodules=no "$SSH_GIT_REPO/$PNAME" "$GITHUB_WORKSPACE/$PNAME"
+          cd "$GITHUB_WORKSPACE/$PNAME"
+
+          PUBLISH_VERSION=$(awk -F= '
+            $1 ~ /^[[:space:]]*easysearch[[:space:]]*$/ {
+              value = $2
+              sub(/^[[:space:]]+/, "", value)
+              sub(/[[:space:]]+$/, "", value)
+              if (value !~ /^[0-9]+\.[0-9]+\.[0-9]+$/) exit 1
+              print value
+              count++
+            }
+            END {
+              if (count != 1) exit 1
+            }
+          ' buildSrc/version.properties)
+          if [[ -z "$PUBLISH_VERSION" ]]; then
+            echo "Could not read one valid easysearch version from buildSrc/version.properties" >&2
+            exit 1
+          fi
+
+          echo "Using Easysearch main version $PUBLISH_VERSION for scheduled build"
+          echo "PUBLISH_VERSION=$PUBLISH_VERSION" >> "$GITHUB_ENV"
+
       - name: Set up and check env
         run: |
           mkdir -p $GITHUB_WORKSPACE/{dest,jdks,artifacts}
@@ -205,6 +232,7 @@ jobs:
           gradle -v
 
       - name: Checkout ${{ env.PNAME }} repo
+        if: ${{ github.event_name != 'schedule' }}
         run: |
           git clone --depth 1 --branch "$BRANCH" --no-tags --single-branch --recurse-submodules=no $SSH_GIT_REPO/$PNAME $GITHUB_WORKSPACE/$PNAME
           # show commit id and log
