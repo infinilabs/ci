@@ -137,12 +137,9 @@ jobs:
           SKIP_OSS_UPLOAD="$(echo "${{ inputs.SKIP_OSS_UPLOAD || 'false' }}" | tr '[:upper:]' '[:lower:]')"
           UPLOAD_ARTIFACTS="$(echo "${{ inputs.UPLOAD_ARTIFACTS || 'false' }}" | tr '[:upper:]' '[:lower:]')"
 
-          if [[ "${{ github.event_name }}" == "schedule" ]]; then
-            SKIP_OSS_UPLOAD=true
-          fi
-
           if [[ "$SKIP_OSS_UPLOAD" == "true" ]]; then STAGE_ARTIFACTS=true; else STAGE_ARTIFACTS="$UPLOAD_ARTIFACTS"; fi
           if [[ "$PUBLISH_STABLE" != "true" ]]; then STAGE_ARTIFACTS=false; fi
+          if [[ "${{ github.event_name }}" == "schedule" ]]; then STAGE_ARTIFACTS=true; fi
           {
             echo "PUBLISH_STABLE=$PUBLISH_STABLE"
             echo "SKIP_OSS_UPLOAD=$SKIP_OSS_UPLOAD"

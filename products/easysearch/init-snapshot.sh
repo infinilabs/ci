@@ -7,12 +7,13 @@ cd "$GITHUB_WORKSPACE/$PNAME"
 BASE_VERSION=$(echo "$PUBLISH_VERSION" | awk -F- '{print $1}')
 echo "Snapshot build $FULL_VERSION at $BUILD_TYPE with base version is $BASE_VERSION"
 
-if [[ "$BUILD_TYPE" == "schedule" ]]; then
-  SNAPSHOT_VERSION=$(echo "$BASE_VERSION" | awk -F'[._]' -v OFS=. '{ $2 = $2 + 1; $3 = 0; print $1, $2, $3 }')
-else
-  SNAPSHOT_VERSION=$(echo "$BASE_VERSION" | awk -F'[._]' -v OFS=. '{ $3 = $3; print $1, $2, $3 }')
-fi
+#if [[ "$BUILD_TYPE" == "schedule" ]]; then
+#  SNAPSHOT_VERSION=$(echo "$BASE_VERSION" | awk -F'[._]' -v OFS=. '{ $2 = $2 + 1; $3 = 0; print $1, $2, $3 }')
+#else
+#  SNAPSHOT_VERSION=$(echo "$BASE_VERSION" | awk -F'[._]' -v OFS=. '{ $3 = $3; print $1, $2, $3 }')
+#fi
 
+SNAPSHOT_VERSION=$(echo "$BASE_VERSION" | awk -F'[._]' -v OFS=. '{ $3 = $3; print $1, $2, $3 }')
 echo "Snapshot build $BUILD_TYPE with version: $SNAPSHOT_VERSION"
 
 # 2. 转换为 Java 变量名 (V_x_y_z)
