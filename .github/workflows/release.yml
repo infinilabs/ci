@@ -818,6 +818,7 @@ jobs:
             oss move -p coco/server --prefix coco-${COCO_VER}
           fi
       - name: Refresh stable files cache
+        timeout-minutes: 3
         continue-on-error: true
         env:
           RELEASE_IPS: ${{ vars.RELEASE_IPS }}
