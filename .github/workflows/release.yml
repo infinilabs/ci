@@ -287,7 +287,7 @@ jobs:
             echo "changes_pushed=false" >> $GITHUB_OUTPUT
           fi
           if [[ "$PRODUCT" == "easysearch" ]]; then
-            git remote set-url origin https://${{ secrets.HTTP_GIT_REPO }}/infini/$PRODUCT
+            git remote set-url origin http://${{ secrets.HTTP_INNER_GIT_REPO }}/infini/$PRODUCT
           fi
 
       - name: Create Github Pull Request
@@ -980,7 +980,7 @@ jobs:
             echo "🤷 No changes detected. Skipping commit and push."
             echo "changes_pushed=false" >> $GITHUB_OUTPUT
           fi
-          git remote set-url origin https://${{ secrets.HTTP_GIT_REPO }}/infini/$PRODUCT
+          git remote set-url origin http://${{ secrets.HTTP_INNER_GIT_REPO }}/infini/$PRODUCT
 
       - name: Create Pull Request (Gitea)
         if: ${{ steps.commit_and_push.outputs.changes_pushed == 'true' }}
