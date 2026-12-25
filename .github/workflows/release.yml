@@ -748,8 +748,8 @@ jobs:
           VERSIONS_FILE=/tmp/.versions.json
           jq -r 'keys_unsorted[:3][]' $VERSIONS_FILE
           # upload to oss
-          echo "Upload $VERSIONS_FILE to oss"
-          oss upload -c $GITHUB_WORKSPACE/.oss.yml -o -k $PNAME -f $VERSIONS_FILE
+          #echo "Upload $VERSIONS_FILE to oss"
+          #oss upload -c $GITHUB_WORKSPACE/.oss.yml -o -k $PNAME -f $VERSIONS_FILE
           # auto merge pr for change
           echo "Auto merge the pr $PR_URL"
           gh pr merge "$PR_URL" --squash
