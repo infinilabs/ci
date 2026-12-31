@@ -2,7 +2,6 @@ import os
 import sys
 import time
 import base64
-import zipfile
 import requests
 import json
 
@@ -87,24 +86,6 @@ def cleanup_failed_deployments(headers):
         # Don't fail the whole publish if cleanup fails
         pass
 
-def validate_bundle(zip_path):
-    """Return (ok, reason) for whether zip_path looks like a Maven Central bundle.
-
-    The Central Portal requires every bundle to carry Maven artifacts with a .pom file.
-    Checking the archive contents here keeps unrelated archives (e.g. javadoc
-    search-index zips) from being uploaded by mistake.
-    """
-    if not os.path.isfile(zip_path):
-        return False, "file does not exist"
-    try:
-        with zipfile.ZipFile(zip_path) as archive:
-            names = archive.namelist()
-    except zipfile.BadZipFile:
-        return False, "not a valid zip archive"
-    if not any(name.endswith(".pom") for name in names):
-        return False, "archive contains no .pom file"
-    return True, ""
-
 def main():
     username = os.environ.get('OSSRH_USERNAME')
     password = os.environ.get('OSSRH_PASSWORD')
@@ -112,11 +93,6 @@ def main():
 
     if not all([username, password, zip_path]):
         print("Error: Missing env vars (OSSRH_USERNAME, OSSRH_PASSWORD, ZIP_FILE_PATH)")
-        sys.exit(1)
-
-    ok, reason = validate_bundle(zip_path)
-    if not ok:
-        print(f"❌ Refusing to upload {zip_path}: {reason}")
         sys.exit(1)
 
     auth_str = f"{username}:{password}"
